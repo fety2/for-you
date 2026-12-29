@@ -16,11 +16,11 @@
     }
     #title {
       position: fixed;
-      top: 18px;
+      top: 22px;
       left: 0;
       width: 100%;
       text-align: center;
-      color: #f3c6d8;
+      color: #f4c2d7;
       font-size: 16px;
       letter-spacing: 2px;
       z-index: 2;
@@ -53,9 +53,12 @@
     const titleEl = document.getElementById('title');
 
     const PHRASE = 'моей любимой • ';
+    const cellW = 6.2;
+    const cellH = 9.0;
     let width, height, cols, rows;
-    const cellW = 8;
-    const cellH = 11;
+
+    // Буферы глубины и яркости для 3D-рендера
+    let zBuf, lightBuf;
 
     function resize() {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -66,92 +69,125 @@
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       cols = Math.floor(width / cellW);
       rows = Math.floor(height / cellH);
+      zBuf = new Float32Array(cols * rows);
+      lightBuf = new Float32Array(cols * rows);
     }
 
     window.addEventListener('resize', resize);
     resize();
+    setTimeout(() => { titleEl.style.opacity = '1'; }, 300);
 
-    setTimeout(() => { titleEl.style.opacity = '1'; }, 400);
+    // Генерация 3D-точек спиральных лепестков розы (формула Пола Найландера)
+    const numPetals = 26;
+    const uSteps = 28;
+    const vSteps = 22;
+    const points = [];
+
+    for (let p = 0; p < numPetals; p++) {
+      const t = p / (numPetals - 1); // 0 = центр бутона, 1 = внешние лепестки
+      const thetaOffset = p * 2.3999632; // Золотой угол (филлотаксис)
+
+      for (let iu = 0; iu <= uSteps; iu++) {
+        const u = iu / uSteps; // От основания к краю лепестка
+        for (let iv = 0; iv <= vSteps; iv++) {
+          const v = (iv / vSteps) * 2 - 1; // От левого края лепестка к правому [-1..1]
+          points.push({ t, thetaOffset, u, v });
+        }
+      }
+    }
 
     let startTime = null;
-
-    function roseBrightness(nx, ny, bloom, time) {
-      const r = Math.hypot(nx, ny);
-      if (r > 1.05 * bloom + 0.05) return 0;
-
-      const angle = Math.atan2(ny, nx);
-      let maxPetal = 0;
-      const layers = [
-        { scale: 1.0,  petals: 5, phase: 0.2,  depth: 0.72 },
-        { scale: 0.78, petals: 5, phase: 1.1,  depth: 0.85 },
-        { scale: 0.54, petals: 4, phase: 2.0,  depth: 0.95 },
-        { scale: 0.30, petals: 3, phase: 2.9,  depth: 1.00 }
-      ];
-
-      for (let i = 0; i < layers.length; i++) {
-        const L = layers[i];
-        const layerBloom = Math.max(0, Math.min(1, (bloom - i * 0.1) / (1 - i * 0.1)));
-        if (layerBloom <= 0) continue;
-
-        const swirl = time * 0.25 * (i % 2 === 0 ? 1 : -1) + (1 - layerBloom) * 1.4;
-        const wave = Math.sin(L.petals * (angle + L.phase + swirl) + r * 2.2);
-        const edge = (0.72 + 0.28 * wave) * L.scale * layerBloom;
-
-        if (r < edge) {
-          const rim = Math.pow(r / edge, 1.8);
-          const fold = 0.55 + 0.45 * Math.cos(L.petals * (angle + L.phase + swirl));
-          const val = (0.28 + 0.72 * rim * fold) * L.depth;
-          if (val > maxPetal) maxPetal = val;
-        }
-      }
-
-      if (ny > 0.45 * bloom && ny < 1.25 * bloom) {
-        const stemX = Math.sin(ny * 3.5) * 0.04;
-        if (Math.abs(nx - stemX) < 0.032) {
-          maxPetal = Math.max(maxPetal, 0.35);
-        }
-      }
-
-      return Math.min(1, maxPetal);
-    }
 
     function render(timestamp) {
       if (!startTime) startTime = timestamp;
       const elapsed = (timestamp - startTime) / 1000;
 
-      const openProgress = Math.min(1, elapsed / 4.5);
-      const easeOut = 1 - Math.pow(1 - openProgress, 3);
-      const breath = openProgress >= 1 ? Math.sin((elapsed - 4.5) * 1.4) * 0.03 : 0;
-      const bloom = 0.18 + 0.82 * easeOut + breath;
+      // Плавное раскрытие бутона за 5 секунд + лёгкое покачивание
+      const progress = Math.min(1, elapsed / 5.0);
+      const bloom = 0.22 + 0.78 * (1 - Math.pow(1 - progress, 3));
+      const rotY = Math.sin(elapsed * 0.45) * 0.28 - 0.15;
+      const rotX = 0.62 - bloom * 0.14; // Наклон бутона на зрителя (как на референсе)
 
+      const cosX = Math.cos(rotX), sinX = Math.sin(rotX);
+      const cosY = Math.cos(rotY), sinY = Math.sin(rotY);
+
+      zBuf.fill(-9999);
+      lightBuf.fill(0);
+
+      const cx = cols * 0.5;
+      const cy = rows * 0.52;
+      const scale = Math.min(width, height) * 0.34;
+
+      // Проецируем все 3D-точки лепестков в сетку символов
+      for (let i = 0; i < points.length; i++) {
+        const pt = points[i];
+        const { t, thetaOffset, u, v } = pt;
+
+        // Насколько сильно раскрыт конкретный слой лепестков
+        const layerOpen = bloom * (0.28 + 0.95 * Math.pow(t, 1.15));
+
+        // Форма отдельного лепестка
+        const petalWidth = (0.48 + 0.52 * t) * Math.sin(Math.pow(u, 0.75) * Math.PI);
+        const angle = thetaOffset + v * petalWidth * 1.15;
+
+        // Радиус и высота лепестка в 3D
+        const cup = Math.sin(u * Math.PI * 0.85);
+        const curlBack = Math.pow(u, 2.6) * t * bloom * 0.42; // Загиб краёв наружу
+        const r = (0.06 + 0.88 * Math.pow(t, 0.85) * u * layerOpen) + cup * 0.12 * t + curlBack;
+        const y0 = (1 - t) * 0.38 + cup * (0.55 - 0.25 * t) - u * 0.32 * layerOpen - curlBack * 0.55;
+
+        let x = r * Math.cos(angle);
+        let z = r * Math.sin(angle);
+        let y = -y0;
+
+        // Поворот по Y
+        const x1 = x * cosY - z * sinY;
+        const z1 = x * sinY + z * cosY;
+
+        // Поворот по X (наклон к камере)
+        const y2 = y * cosX - z1 * sinX;
+        const z2 = y * sinX + z1 * cosX;
+
+        const gx = Math.round(cx + (x1 * scale) / cellW);
+        const gy = Math.round(cy + (y2 * scale) / cellH);
+
+        if (gx < 1 || gx >= cols - 1 || gy < 2 || gy >= rows - 1) continue;
+
+        const idx = gy * cols + gx;
+        if (z2 > zBuf[idx]) {
+          zBuf[idx] = z2;
+
+          // Свет: ярче верхние края лепестков (u -> 1), темнее глубина чаши (u -> 0)
+          const edgeGlow = Math.pow(u, 1.45);
+          const rimHighlight = Math.pow(Math.abs(v), 2.2) * 0.22;
+          const depthShade = 0.25 + 0.75 * ((z2 + 1.1) / 2.2);
+          const light = Math.min(1, Math.max(0.08, (0.18 + 0.82 * edgeGlow + rimHighlight) * depthShade));
+
+          lightBuf[idx] = light;
+        }
+      }
+
+      // Отрисовка текста по буферу освещённости
       ctx.fillStyle = '#000000';
       ctx.fillRect(0, 0, width, height);
 
-      ctx.font = 'bold 10px "Courier New", monospace';
+      ctx.font = 'bold 8.5px "Courier New", monospace';
       ctx.textBaseline = 'top';
-
-      const cx = cols / 2;
-      const cy = rows / 2 + 2;
-      const radiusScale = Math.min(width, height) * 0.38;
 
       let charIndex = 0;
 
-      for (let y = 3; y < rows - 1; y++) {
+      for (let y = 2; y < rows - 1; y++) {
         for (let x = 1; x < cols - 1; x++) {
           const ch = PHRASE[charIndex % PHRASE.length];
           charIndex++;
 
-          const px = (x - cx) * cellW;
-          const py = (y - cy) * cellH;
-          const nx = px / radiusScale;
-          const ny = py / radiusScale;
+          const b = lightBuf[y * cols + x];
+          if (b <= 0.05) continue;
 
-          const b = roseBrightness(nx, ny, bloom, elapsed);
-          if (b < 0.12) continue;
-
-          const r = Math.round(70 + b * 185);
-          const g = Math.round(8 + Math.pow(b, 2.2) * 85);
-          const bl = Math.round(45 + b * 115);
+          // Точная палитра как на скриншоте: от глубокого бордо до нежно-розовых краёв
+          const r = Math.round(45 + Math.pow(b, 0.85) * 210);
+          const g = Math.round(5 + Math.pow(b, 2.3) * 145);
+          const bl = Math.round(30 + Math.pow(b, 1.15) * 155);
 
           ctx.fillStyle = `rgb(${r},${g},${bl})`;
           ctx.fillText(ch, x * cellW, y * cellH);

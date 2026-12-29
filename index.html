@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Моей любимой</title>
   <script src="https://telegram.org"></script>
+  <script src="https://cloudflare.com"></script>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
@@ -16,14 +17,14 @@
     }
     #title {
       position: fixed;
-      top: 22px;
+      top: 24px;
       left: 0;
       width: 100%;
       text-align: center;
-      color: #f4c2d7;
+      color: #f6c8dc;
       font-size: 16px;
       letter-spacing: 2px;
-      z-index: 2;
+      z-index: 5;
       pointer-events: none;
       opacity: 0;
       transition: opacity 1.5s ease;
@@ -37,7 +38,7 @@
 </head>
 <body>
   <div id="title">моей любимой</div>
-  <canvas id="canvas"></canvas>
+  <canvas id="ascii"></canvas>
 
   <script>
     if (window.Telegram && window.Telegram.WebApp) {
@@ -48,156 +49,207 @@
       if (tg.setBackgroundColor) tg.setBackgroundColor('#000000');
     }
 
-    const canvas = document.getElementById('canvas');
-    const ctx = canvas.getContext('2d');
+    const PHRASE = 'моей любимой ';
+    const asciiCanvas = document.getElementById('ascii');
+    const actx = asciiCanvas.getContext('2d');
     const titleEl = document.getElementById('title');
+    setTimeout(() => { titleEl.style.opacity = '1'; }, 400);
 
-    const PHRASE = 'моей любимой • ';
-    const cellW = 6.2;
-    const cellH = 9.0;
+    // Скрытый WebGL-рендерер для гладкой 3D-розы с мягкими тенями
+    const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x000000);
+
+    const camera = new THREE.PerspectiveCamera(36, 1, 0.1, 100);
+    camera.position.set(0, 2.35, 3.15);
+    camera.lookAt(0, 0.15, 0);
+
+    // Мягкое студийное освещение для глубоких теней между лепестками
+    const ambient = new THREE.AmbientLight(0x3a081c, 0.85);
+    scene.add(ambient);
+
+    const topLight = new THREE.DirectionalLight(0xffb6d5, 1.85);
+    topLight.position.set(1.5, 4.5, 2.5);
+    scene.add(topLight);
+
+    const rimLight = new THREE.DirectionalLight(0xff4d94, 1.15);
+    rimLight.position.set(-2.5, 2.0, -2.0);
+    scene.add(rimLight);
+
+    const roseGroup = new THREE.Group();
+    scene.add(roseGroup);
+
+    // Создаём 32 объёмных изогнутых лепестка с плавным переходом цвета от основания к краю
+    const petals = [];
+    const totalPetals = 32;
+
+    function createPetalGeometry(layerRatio) {
+      const segU = 18;
+      const segV = 22;
+      const geom = new THREE.BufferGeometry();
+      const positions = [];
+      const colors = [];
+      const indices = [];
+
+      const cBase = new THREE.Color(0x2b0412); // Глубокая тень у основания
+      const cMid  = new THREE.Color(0xb81d5c); // Насыщенный малиновый
+      const cTip  = new THREE.Color(0xffb8d6); // Нежно-розовый край
+
+      for (let iv = 0; iv <= segV; iv++) {
+        const v = iv / segV; // 0 (основание) -> 1 (верхний край)
+        const widthProfile = Math.sin(Math.pow(v, 0.68) * Math.PI);
+        const h = v * (1.05 + layerRatio * 0.45);
+
+        // Изгиб лепестка чашей + отворот верхнего края наружу
+        const cup = Math.sin(v * Math.PI) * (0.28 + layerRatio * 0.18);
+        const curlOut = Math.pow(v, 3.0) * (0.12 + layerRatio * 0.34);
+
+        for (let iu = 0; iu <= segU; iu++) {
+          const u = (iu / segU) * 2 - 1; // -1 .. 1 по ширине лепестка
+          const w = u * widthProfile * (0.52 + layerRatio * 0.58);
+          const wrap = (1 - u * u) * (0.22 - layerRatio * 0.06);
+
+          const x = w;
+          const y = h;
+          const z = cup + wrap - curlOut - Math.abs(u) * 0.08 * v;
+
+          positions.push(x, y, z);
+
+          const col = new THREE.Color();
+          if (v < 0.55) {
+            col.lerpColors(cBase, cMid, v / 0.55);
+          } else {
+            col.lerpColors(cMid, cTip, (v - 0.55) / 0.45);
+          }
+          // Лёгкое затемнение боковых краёв для объёма
+          col.multiplyScalar(0.78 + 0.22 * (1 - u * u * 0.5));
+          colors.push(col.r, col.g, col.b);
+        }
+      }
+
+      for (let iv = 0; iv < segV; iv++) {
+        for (let iu = 0; iu < segU; iu++) {
+          const a = iv * (segU + 1) + iu;
+          const b = a + 1;
+          const c = a + (segU + 1);
+          const d = c + 1;
+          indices.push(a, b, c, b, d, c);
+        }
+      }
+
+      geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      geom.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+      geom.setIndex(indices);
+      geom.computeVertexNormals();
+      return geom;
+    }
+
+    const material = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.65,
+      metalness: 0.05,
+      side: THREE.DoubleSide
+    });
+
+    for (let i = 0; i < totalPetals; i++) {
+      const t = i / (totalPetals - 1); // 0 = плотный центр, 1 = внешние лепестки
+      const pivot = new THREE.Group();
+      const mesh = new THREE.Mesh(createPetalGeometry(t), material);
+
+      const radius = 0.05 + Math.pow(t, 0.9) * 0.42;
+      mesh.position.set(0, -0.35 + (1 - t) * 0.15, radius);
+      pivot.add(mesh);
+
+      pivot.rotation.y = i * 2.3999632; // Золотой угол
+      roseGroup.add(pivot);
+      petals.push({ pivot, mesh, t });
+    }
+
+    // Сетка символов (мелкий плотный шрифт как в видео)
+    const cellW = 5.6;
+    const cellH = 8.2;
     let width, height, cols, rows;
-
-    // Буферы глубины и яркости для 3D-рендера
-    let zBuf, lightBuf;
+    const sampleCanvas = document.createElement('canvas');
+    const sctx = sampleCanvas.getContext('2d', { willReadFrequently: true });
 
     function resize() {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       width = window.innerWidth;
       height = window.innerHeight;
-      canvas.width = width * dpr;
-      canvas.height = height * dpr;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      asciiCanvas.width = width * dpr;
+      asciiCanvas.height = height * dpr;
+      actx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
       cols = Math.floor(width / cellW);
       rows = Math.floor(height / cellH);
-      zBuf = new Float32Array(cols * rows);
-      lightBuf = new Float32Array(cols * rows);
+
+      renderer.setSize(cols, rows, false);
+      sampleCanvas.width = cols;
+      sampleCanvas.height = rows;
+      camera.aspect = (cols * cellW) / (rows * cellH);
+      camera.updateProjectionMatrix();
     }
 
     window.addEventListener('resize', resize);
     resize();
-    setTimeout(() => { titleEl.style.opacity = '1'; }, 300);
-
-    // Генерация 3D-точек спиральных лепестков розы (формула Пола Найландера)
-    const numPetals = 26;
-    const uSteps = 28;
-    const vSteps = 22;
-    const points = [];
-
-    for (let p = 0; p < numPetals; p++) {
-      const t = p / (numPetals - 1); // 0 = центр бутона, 1 = внешние лепестки
-      const thetaOffset = p * 2.3999632; // Золотой угол (филлотаксис)
-
-      for (let iu = 0; iu <= uSteps; iu++) {
-        const u = iu / uSteps; // От основания к краю лепестка
-        for (let iv = 0; iv <= vSteps; iv++) {
-          const v = (iv / vSteps) * 2 - 1; // От левого края лепестка к правому [-1..1]
-          points.push({ t, thetaOffset, u, v });
-        }
-      }
-    }
 
     let startTime = null;
 
-    function render(timestamp) {
+    function animate(timestamp) {
       if (!startTime) startTime = timestamp;
       const elapsed = (timestamp - startTime) / 1000;
 
-      // Плавное раскрытие бутона за 5 секунд + лёгкое покачивание
-      const progress = Math.min(1, elapsed / 5.0);
-      const bloom = 0.22 + 0.78 * (1 - Math.pow(1 - progress, 3));
-      const rotY = Math.sin(elapsed * 0.45) * 0.28 - 0.15;
-      const rotX = 0.62 - bloom * 0.14; // Наклон бутона на зрителя (как на референсе)
+      // Плавное раскрытие бутона за 5.5 секунд
+      const progress = Math.min(1, elapsed / 5.5);
+      const bloom = 1 - Math.pow(1 - progress, 3);
 
-      const cosX = Math.cos(rotX), sinX = Math.sin(rotX);
-      const cosY = Math.cos(rotY), sinY = Math.sin(rotY);
+      for (let i = 0; i < petals.length; i++) {
+        const p = petals[i];
+        // Внутренние лепестки остаются полузакрытыми, внешние красиво раскрываются
+        const closedTilt = -0.22 + p.t * 0.12;
+        const openTilt = -0.05 + Math.pow(p.t, 1.15) * 0.98;
+        const layerBloom = Math.max(0, Math.min(1, (bloom * 1.25 - (1 - p.t) * 0.25)));
+        p.mesh.rotation.x = closedTilt + (openTilt - closedTilt) * layerBloom;
+      }
 
-      zBuf.fill(-9999);
-      lightBuf.fill(0);
+      // Лёгкое живое вращение бутона
+      roseGroup.rotation.y = elapsed * 0.22;
 
-      const cx = cols * 0.5;
-      const cy = rows * 0.52;
-      const scale = Math.min(width, height) * 0.34;
+      // 1. Рендерим гладкую 3D-розу в маленький буфер (1 пиксель = 1 буква)
+      renderer.render(scene, camera);
+      sctx.drawImage(renderer.domElement, 0, 0, cols, rows);
+      const pixels = sctx.getImageData(0, 0, cols, rows).data;
 
-      // Проецируем все 3D-точки лепестков в сетку символов
-      for (let i = 0; i < points.length; i++) {
-        const pt = points[i];
-        const { t, thetaOffset, u, v } = pt;
+      // 2. Превращаем каждый пиксель в букву фразы "моей любимой"
+      actx.fillStyle = '#000000';
+      actx.fillRect(0, 0, width, height);
+      actx.font = 'bold 8px "Courier New", monospace';
+      actx.textBaseline = 'top';
 
-        // Насколько сильно раскрыт конкретный слой лепестков
-        const layerOpen = bloom * (0.28 + 0.95 * Math.pow(t, 1.15));
+      let charIdx = 0;
 
-        // Форма отдельного лепестка
-        const petalWidth = (0.48 + 0.52 * t) * Math.sin(Math.pow(u, 0.75) * Math.PI);
-        const angle = thetaOffset + v * petalWidth * 1.15;
+      for (let y = 0; y < rows; y++) {
+        for (let x = 0; x < cols; x++) {
+          const ch = PHRASE[charIdx % PHRASE.length];
+          charIdx++;
 
-        // Радиус и высота лепестка в 3D
-        const cup = Math.sin(u * Math.PI * 0.85);
-        const curlBack = Math.pow(u, 2.6) * t * bloom * 0.42; // Загиб краёв наружу
-        const r = (0.06 + 0.88 * Math.pow(t, 0.85) * u * layerOpen) + cup * 0.12 * t + curlBack;
-        const y0 = (1 - t) * 0.38 + cup * (0.55 - 0.25 * t) - u * 0.32 * layerOpen - curlBack * 0.55;
+          const pIdx = (y * cols + x) * 4;
+          const r = pixels[pIdx];
+          const g = pixels[pIdx + 1];
+          const b = pixels[pIdx + 2];
 
-        let x = r * Math.cos(angle);
-        let z = r * Math.sin(angle);
-        let y = -y0;
+          // Пропускаем чистый чёрный фон
+          if (r + g + b < 18) continue;
 
-        // Поворот по Y
-        const x1 = x * cosY - z * sinY;
-        const z1 = x * sinY + z * cosY;
-
-        // Поворот по X (наклон к камере)
-        const y2 = y * cosX - z1 * sinX;
-        const z2 = y * sinX + z1 * cosX;
-
-        const gx = Math.round(cx + (x1 * scale) / cellW);
-        const gy = Math.round(cy + (y2 * scale) / cellH);
-
-        if (gx < 1 || gx >= cols - 1 || gy < 2 || gy >= rows - 1) continue;
-
-        const idx = gy * cols + gx;
-        if (z2 > zBuf[idx]) {
-          zBuf[idx] = z2;
-
-          // Свет: ярче верхние края лепестков (u -> 1), темнее глубина чаши (u -> 0)
-          const edgeGlow = Math.pow(u, 1.45);
-          const rimHighlight = Math.pow(Math.abs(v), 2.2) * 0.22;
-          const depthShade = 0.25 + 0.75 * ((z2 + 1.1) / 2.2);
-          const light = Math.min(1, Math.max(0.08, (0.18 + 0.82 * edgeGlow + rimHighlight) * depthShade));
-
-          lightBuf[idx] = light;
+          actx.fillStyle = `rgb(${r},${g},${b})`;
+          actx.fillText(ch, x * cellW, y * cellH);
         }
       }
 
-      // Отрисовка текста по буферу освещённости
-      ctx.fillStyle = '#000000';
-      ctx.fillRect(0, 0, width, height);
-
-      ctx.font = 'bold 8.5px "Courier New", monospace';
-      ctx.textBaseline = 'top';
-
-      let charIndex = 0;
-
-      for (let y = 2; y < rows - 1; y++) {
-        for (let x = 1; x < cols - 1; x++) {
-          const ch = PHRASE[charIndex % PHRASE.length];
-          charIndex++;
-
-          const b = lightBuf[y * cols + x];
-          if (b <= 0.05) continue;
-
-          // Точная палитра как на скриншоте: от глубокого бордо до нежно-розовых краёв
-          const r = Math.round(45 + Math.pow(b, 0.85) * 210);
-          const g = Math.round(5 + Math.pow(b, 2.3) * 145);
-          const bl = Math.round(30 + Math.pow(b, 1.15) * 155);
-
-          ctx.fillStyle = `rgb(${r},${g},${bl})`;
-          ctx.fillText(ch, x * cellW, y * cellH);
-        }
-      }
-
-      requestAnimationFrame(render);
+      requestAnimationFrame(animate);
     }
 
-    requestAnimationFrame(render);
+    requestAnimationFrame(animate);
   </script>
 </body>
 </html>

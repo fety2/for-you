@@ -8,22 +8,19 @@
 <style>
 html,body{margin:0;height:100%;overflow:hidden;background:#000}
 canvas{position:fixed;left:0;top:0;width:100%;height:100%}
-#glow{filter:blur(9px);opacity:.55;mix-blend-mode:screen;pointer-events:none}
 h1{position:fixed;left:0;right:0;bottom:calc(6vh + env(safe-area-inset-bottom,0px));margin:0;padding:0 16px;
  text-align:center;color:#fbe3ea;font:italic 400 clamp(30px,6.5vmin,58px)/1.3 Gabriola,"Segoe Script","Cormorant Garamond",Georgia,serif;
- text-shadow:0 0 10px rgba(238,160,185,.7),0 0 30px rgba(190,80,120,.55);
- opacity:0;transform:translateY(14px);filter:blur(6px);transition:opacity 3.5s,transform 3.5s,filter 3.5s}
-h1.on{opacity:1;transform:none;filter:none}
+ text-shadow:0 0 12px rgba(238,160,185,.75);
+ opacity:0;transform:translateY(14px);transition:opacity 3s,transform 3s}
+h1.on{opacity:1;transform:none}
 h1 span{font-style:normal;font-size:.72em}
 </style>
 </head>
 <body>
 <canvas id="main" aria-label="Цветок из букв и символов"></canvas>
-<canvas id="glow" aria-hidden="true"></canvas>
 <h1 id="love">Я тебя люблю <span>❤️</span></h1>
 <script>
 (() => {
-// Настройка Telegram Mini App и получение имени пользователя
 let userName = '';
 if (window.Telegram && window.Telegram.WebApp) {
   const tg = window.Telegram.WebApp;
@@ -41,8 +38,7 @@ if (userName) {
   love.innerHTML = `${userName}, я тебя люблю <span>❤️</span>`;
 }
 
-const cv = document.getElementById('main'), ctx = cv.getContext('2d');
-const gl = document.getElementById('glow'), gx = gl.getContext('2d');
+const cv = document.getElementById('main'), ctx = cv.getContext('2d', { alpha: false });
 const mobile = Math.min(innerWidth, innerHeight) < 600;
 const TAU = Math.PI * 2, rnd = (a = 0, b = 1) => a + Math.random() * (b - a);
 const clamp = x => x < 0 ? 0 : x > 1 ? 1 : x;
@@ -60,11 +56,12 @@ function add(x, y, z, nx, ny, nz, ch, u, edge, petal, outer) {
     delay: clamp(petal.delay * 0.75 + (1 - u) * 0.15 + rnd(0, 0.1)),
     wx: petal.wx * rnd(0.75, 1.2), wy: petal.wy + rnd(-0.13, 0.13),
     phase: rnd(0, TAU), born: clamp(outer * 0.75 + rnd(0, 0.25)),
-    size: rnd(0.85, 1.18), sx: 0, sy: 0, a: 0, c: 0, s: 1
+    size: rnd(0.95, 1.28), sx: 0, sy: 0, a: 0, c: 0, s: 1
   });
 }
 
-const density = mobile ? 0.62 : 1;
+// Оптимальная плотность для смартфонов без потери пышности
+const density = mobile ? 0.42 : 0.9;
 const LAYERS = [
   [4, 0.35, -0.75, 0.46, 0.95, 0.20],
   [5, 0.65, -0.45, 0.62, 0.92, 0.14],
@@ -78,20 +75,20 @@ LAYERS.forEach(([n, a0, a1, len, wid, base], layer) => {
     const L = len * rnd(0.9, 1.1), tip = a1 + rnd(-0.18, 0.18), seed = rnd(0, TAU);
     const petal = { delay: rnd(), wx: rnd(0.6, 1.25), wy: rnd(-0.32, 0.16), fly: 0.12 + layer * 0.17 };
     const mid = [{ r: 0.04, y: base, a: a0 }];
-    for (let i = 1; i <= 30; i++) {
-      const a = a0 + (tip - a0) * Math.pow(i / 30, 1.4), p = mid[i - 1];
-      mid.push({ r: p.r + Math.sin(a) * L / 30, y: p.y + Math.cos(a) * L / 30, a });
+    for (let i = 1; i <= 24; i++) {
+      const a = a0 + (tip - a0) * Math.pow(i / 24, 1.4), p = mid[i - 1];
+      mid.push({ r: p.r + Math.sin(a) * L / 24, y: p.y + Math.cos(a) * L / 24, a });
     }
-    const rows = Math.round(L * 30 * density);
+    const rows = Math.round(L * 26 * density);
     let text = k * 3;
     for (let i = 1; i <= rows; i++) {
       const t = i / rows;
       const half = wid * L * 0.52 * Math.pow(Math.sin(Math.PI * (0.1 + 0.8 * t)), 0.75);
-      const cols = Math.max(3, Math.round(half * 46 * density));
+      const cols = Math.max(3, Math.round(half * 40 * density));
       for (let j = 0; j <= cols; j++) {
         const v = j / cols * 2 - 1 + rnd(-0.3, 0.3) / cols;
         const u = clamp(t * (1 - 0.17 * v * v * t * t) + rnd(-0.3, 0.3) / rows);
-        const m = mid[Math.round(u * 30)];
+        const m = mid[Math.round(u * 24)];
         const nr = -Math.cos(m.a), ny = Math.sin(m.a);
         const bend = half * 0.36 * v * v + Math.sin(v * 6 + seed) * 0.045 * u * u;
         const r = m.r + nr * bend, side = v * half * (1 + 0.05 * Math.sin(u * 9 + seed));
@@ -105,31 +102,43 @@ LAYERS.forEach(([n, a0, a1, len, wid, base], layer) => {
 });
 
 const core = { delay: 0.9, wx: 0.8, wy: -0.1, fly: 0.08 };
-for (let i = 0, N = Math.round(750 * density); i < N; i++) {
+for (let i = 0, N = Math.round(450 * density); i < N; i++) {
   const q = i / N, r = Math.sqrt(q) * 0.27, th = i * 2.39996;
   const x = Math.cos(th) * r, z = Math.sin(th) * r;
   const y = 0.17 - r * r * 1.6 + 0.07 * Math.sin(th * 2 + r * 34);
   add(x, y, z, x * 2, 1, z * 2, i % CHARS.length, 0.45 + 0.4 * Math.sin(r * 38 + th), false, core, q * 0.15);
 }
 
-let W, H, dpr, R, cx, cy, fs, sprites, cell;
+let W, H, R, cx, cy, fs, sprites, cell, hazeCanvas;
 function resize() {
-  dpr = Math.min(devicePixelRatio || 1, mobile ? 2 : 1.5);
   W = innerWidth; H = innerHeight;
-  cv.width = W * dpr; cv.height = H * dpr;
-  gl.width = Math.ceil(W / 4); gl.height = Math.ceil(H / 4);
-  R = Math.min(W * 0.4, H * 0.34);
+  cv.width = W; cv.height = H;
+  R = Math.min(W * 0.42, H * 0.35);
   cx = W / 2; cy = H * 0.43;
-  fs = Math.max(6, R * 0.043);
-  cell = Math.ceil(fs * 1.8 * dpr);
+  // Чуть крупнее шрифт на мобильном, чтобы компенсировать меньшее число точек
+  fs = Math.max(8, R * (mobile ? 0.056 : 0.045));
+  cell = Math.ceil(fs * 1.8);
+
+  // Предрендер фонового свечения один раз вместо пересчёта в каждом кадре
+  hazeCanvas = document.createElement('canvas');
+  hazeCanvas.width = W; hazeCanvas.height = H;
+  const hg = hazeCanvas.getContext('2d');
+  hg.fillStyle = '#000';
+  hg.fillRect(0, 0, W, H);
+  const haze = hg.createRadialGradient(cx, cy, 0, cx, cy, R * 1.45);
+  haze.addColorStop(0, 'rgba(140,45,85,0.28)');
+  haze.addColorStop(1, 'rgba(0,0,0,0)');
+  hg.fillStyle = haze;
+  hg.fillRect(0, 0, W, H);
+
   sprites = COLORS.map(color => CHARS.map(ch => {
     const s = document.createElement('canvas'), g = s.getContext('2d');
     s.width = s.height = cell;
     const h = cell / 2;
     const sh = g.createRadialGradient(h, h, 0, h, h, h * 0.8);
-    sh.addColorStop(0, 'rgba(25,4,14,.5)'); sh.addColorStop(1, 'rgba(25,4,14,0)');
+    sh.addColorStop(0, 'rgba(25,4,14,.55)'); sh.addColorStop(1, 'rgba(25,4,14,0)');
     g.fillStyle = sh; g.fillRect(0, 0, cell, cell);
-    g.font = `600 ${fs * dpr}px "Courier New", monospace`;
+    g.font = `600 ${fs}px "Courier New", monospace`;
     g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillStyle = color; g.fillText(ch, h, h);
     return s;
@@ -138,16 +147,16 @@ function resize() {
 addEventListener('resize', resize);
 resize();
 
-const buckets = Array.from({ length: 80 }, () => []);
+const buckets = Array.from({ length: 64 }, () => []);
 let start = null;
 function frame(now) {
   if (start === null) start = now;
   const t = (now - start) / 1000;
-  const appear = smooth((t - 0.8) / 6);
-  const cycle = t > 13 ? (t - 13) % 25 : -1;
-  if (t > 5.5) love.classList.add('on');
+  const appear = smooth((t - 0.5) / 5.5);
+  const cycle = t > 12 ? (t - 12) % 24 : -1;
+  if (t > 5.0) love.classList.add('on');
 
-  const spin = t * 0.11 + (1 - appear) * -2.2;
+  const spin = t * 0.12 + (1 - appear) * -2.2;
   const tilt = 0.98 + Math.sin(t * 0.23) * 0.1;
   const roll = Math.sin(t * 0.17) * 0.09;
   const cs = Math.cos(spin), ss = Math.sin(spin), ct = Math.cos(tilt), st = Math.sin(tilt);
@@ -155,9 +164,11 @@ function frame(now) {
   const scale = R / 1.22 * (0.55 + 0.45 * appear) * (1 + 0.018 * Math.sin(t * 1.25));
 
   for (const b of buckets) b.length = 0;
-  for (const p of pts) {
+  for (let i = 0, len = pts.length; i < len; i++) {
+    const p = pts[i];
     const show = smooth((appear * 1.35 - p.born) / 0.35);
     if (show <= 0) continue;
+
     const x = p.x * cs - p.z * ss, z0 = p.x * ss + p.z * cs;
     const y = p.y * ct - z0 * st, z = p.y * st + z0 * ct;
     const nx = p.nx * cs - p.nz * ss, nz0 = p.nx * ss + p.nz * cs;
@@ -177,30 +188,26 @@ function frame(now) {
     p.sy = cy + py + drift * p.wy * R * 1.5
          + Math.cos(t * 1.1 + p.phase + p.sx * 0.01) * drift * R * 0.11;
 
-    const light = Math.abs(nx * -0.35 + ny * 0.65 + nz * 0.67) / Math.hypot(p.nx, p.ny, p.nz);
-    const shade = clamp(0.02 + light * 0.3 + p.u * 0.34 + z * 0.17 + (p.edge ? 0.27 : 0));
-    p.c = Math.round(shade * (COLORS.length - 1));
-    p.a = show * (0.7 + 0.28 * clamp(0.5 + z * 0.5)) * (1 - 0.95 * smooth(drift * 1.15 - 0.1));
+    const light = Math.abs(nx * -0.35 + ny * 0.65 + nz * 0.67);
+    const shade = clamp(0.04 + light * 0.28 + p.u * 0.34 + z * 0.17 + (p.edge ? 0.27 : 0));
+    p.c = (shade * (COLORS.length - 1) + 0.5) | 0;
+    p.a = show * (0.72 + 0.26 * clamp(0.5 + z * 0.5)) * (1 - 0.95 * smooth(drift * 1.15 - 0.1));
     p.s = p.size * persp * (1 - drift * 0.25) * (0.6 + 0.4 * show);
-    if (p.a > 0.02) buckets[Math.max(0, Math.min(79, ((z + 1.6) * 25) | 0))].push(p);
+    if (p.a > 0.03) buckets[Math.max(0, Math.min(63, ((z + 1.6) * 20) | 0))].push(p);
   }
 
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.globalAlpha = 1;
-  ctx.fillStyle = '#000';
-  ctx.fillRect(0, 0, cv.width, cv.height);
-  const haze = ctx.createRadialGradient(cx * dpr, cy * dpr, 0, cx * dpr, cy * dpr, R * 1.5 * dpr);
-  haze.addColorStop(0, `rgba(130,45,80,${0.2 * appear})`); haze.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = haze;
-  ctx.fillRect(0, 0, cv.width, cv.height);
+  ctx.drawImage(hazeCanvas, 0, 0);
 
-  for (const b of buckets) for (const p of b) {
-    const size = cell * p.s;
-    ctx.globalAlpha = p.a;
-    ctx.drawImage(sprites[p.c][p.ch], p.sx * dpr - size / 2, p.sy * dpr - size / 2, size, size);
+  for (let bi = 0; bi < 64; bi++) {
+    const b = buckets[bi];
+    for (let j = 0, blen = b.length; j < blen; j++) {
+      const p = b[j];
+      const size = cell * p.s;
+      ctx.globalAlpha = p.a;
+      ctx.drawImage(sprites[p.c][p.ch], p.sx - size * 0.5, p.sy - size * 0.5, size, size);
+    }
   }
-  gx.clearRect(0, 0, gl.width, gl.height);
-  gx.drawImage(cv, 0, 0, gl.width, gl.height);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

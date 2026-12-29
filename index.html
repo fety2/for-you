@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Для тебя</title>
+<script src="https://telegram.org"></script>
 <style>
 html,body{margin:0;height:100%;overflow:hidden;background:#000}
 canvas{position:fixed;left:0;top:0;width:100%;height:100%}
@@ -22,19 +23,35 @@ h1 span{font-style:normal;font-size:.72em}
 <h1 id="love">Я тебя люблю <span>❤️</span></h1>
 <script>
 (() => {
+// Настройка Telegram Mini App и получение имени пользователя
+let userName = '';
+if (window.Telegram && window.Telegram.WebApp) {
+  const tg = window.Telegram.WebApp;
+  tg.ready();
+  tg.expand();
+  if (tg.setHeaderColor) tg.setHeaderColor('#000000');
+  if (tg.setBackgroundColor) tg.setBackgroundColor('#000000');
+  if (tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.first_name) {
+    userName = tg.initDataUnsafe.user.first_name.trim();
+  }
+}
+
+const love = document.getElementById('love');
+if (userName) {
+  love.innerHTML = `${userName}, я тебя люблю <span>❤️</span>`;
+}
+
 const cv = document.getElementById('main'), ctx = cv.getContext('2d');
 const gl = document.getElementById('glow'), gx = gl.getContext('2d');
-const love = document.getElementById('love');
 const mobile = Math.min(innerWidth, innerHeight) < 600;
 const TAU = Math.PI * 2, rnd = (a = 0, b = 1) => a + Math.random() * (b - a);
 const clamp = x => x < 0 ? 0 : x > 1 ? 1 : x;
 const smooth = x => { x = clamp(x); return x * x * x * (x * (x * 6 - 15) + 10); };
 
-// От глубокого пыльно-розового до мягкого белого
 const COLORS = ['#4e2035','#6b2c47','#8a3d5b','#a85673','#c2718c','#d68ea5','#e6a9bb','#efc1ce','#f6d8df','#fcedf0'];
-const CHARS = [...'люблютебя♥любовь♡✿*·+:01'];
+const baseText = userName ? `${userName}♥люблютебя♡✿*·+` : 'люблютебя♥любовь♡✿*·+:01';
+const CHARS = [...baseText];
 
-/* ---------- Геометрия цветка ---------- */
 const pts = [];
 function add(x, y, z, nx, ny, nz, ch, u, edge, petal, outer) {
   const flies = Math.random() < (petal.fly * (0.7 + 0.5 * u));
@@ -48,7 +65,6 @@ function add(x, y, z, nx, ny, nz, ch, u, edge, petal, outer) {
 }
 
 const density = mobile ? 0.62 : 1;
-// кол-во лепестков, угол у основания, угол на кончике, длина, ширина, высота основания
 const LAYERS = [
   [4, 0.35, -0.75, 0.46, 0.95, 0.20],
   [5, 0.65, -0.45, 0.62, 0.92, 0.14],
@@ -61,7 +77,6 @@ LAYERS.forEach(([n, a0, a1, len, wid, base], layer) => {
     const az = k / n * TAU + layer * 0.83 + rnd(-0.14, 0.14);
     const L = len * rnd(0.9, 1.1), tip = a1 + rnd(-0.18, 0.18), seed = rnd(0, TAU);
     const petal = { delay: rnd(), wx: rnd(0.6, 1.25), wy: rnd(-0.32, 0.16), fly: 0.12 + layer * 0.17 };
-    // средняя линия лепестка
     const mid = [{ r: 0.04, y: base, a: a0 }];
     for (let i = 1; i <= 30; i++) {
       const a = a0 + (tip - a0) * Math.pow(i / 30, 1.4), p = mid[i - 1];
@@ -88,7 +103,7 @@ LAYERS.forEach(([n, a0, a1, len, wid, base], layer) => {
     }
   }
 });
-// плотная спиральная сердцевина
+
 const core = { delay: 0.9, wx: 0.8, wy: -0.1, fly: 0.08 };
 for (let i = 0, N = Math.round(750 * density); i < N; i++) {
   const q = i / N, r = Math.sqrt(q) * 0.27, th = i * 2.39996;
@@ -97,7 +112,6 @@ for (let i = 0, N = Math.round(750 * density); i < N; i++) {
   add(x, y, z, x * 2, 1, z * 2, i % CHARS.length, 0.45 + 0.4 * Math.sin(r * 38 + th), false, core, q * 0.15);
 }
 
-/* ---------- Спрайты символов ---------- */
 let W, H, dpr, R, cx, cy, fs, sprites, cell;
 function resize() {
   dpr = Math.min(devicePixelRatio || 1, mobile ? 2 : 1.5);
@@ -112,7 +126,6 @@ function resize() {
     const s = document.createElement('canvas'), g = s.getContext('2d');
     s.width = s.height = cell;
     const h = cell / 2;
-    // мягкая тень под символом даёт объём и полупрозрачное перекрытие
     const sh = g.createRadialGradient(h, h, 0, h, h, h * 0.8);
     sh.addColorStop(0, 'rgba(25,4,14,.5)'); sh.addColorStop(1, 'rgba(25,4,14,0)');
     g.fillStyle = sh; g.fillRect(0, 0, cell, cell);
@@ -125,7 +138,6 @@ function resize() {
 addEventListener('resize', resize);
 resize();
 
-/* ---------- Анимация ---------- */
 const buckets = Array.from({ length: 80 }, () => []);
 let start = null;
 function frame(now) {
@@ -146,7 +158,6 @@ function frame(now) {
   for (const p of pts) {
     const show = smooth((appear * 1.35 - p.born) / 0.35);
     if (show <= 0) continue;
-    // поворот вокруг оси цветка, затем наклон к зрителю
     const x = p.x * cs - p.z * ss, z0 = p.x * ss + p.z * cs;
     const y = p.y * ct - z0 * st, z = p.y * st + z0 * ct;
     const nx = p.nx * cs - p.nz * ss, nz0 = p.nx * ss + p.nz * cs;
@@ -178,7 +189,6 @@ function frame(now) {
   ctx.globalAlpha = 1;
   ctx.fillStyle = '#000';
   ctx.fillRect(0, 0, cv.width, cv.height);
-  // едва заметная дымка вокруг цветка
   const haze = ctx.createRadialGradient(cx * dpr, cy * dpr, 0, cx * dpr, cy * dpr, R * 1.5 * dpr);
   haze.addColorStop(0, `rgba(130,45,80,${0.2 * appear})`); haze.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = haze;
